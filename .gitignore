@@ -171,6 +171,9 @@ grok_recent_dirs.json
 /config.yaml
 /config.decrypted.yaml
 
+# SpeedCat Clash 解密结果（含节点密码）
+/speedcat*.decrypted.yaml
+
 # 串口帧校验运行日志
 serial_logs/
 

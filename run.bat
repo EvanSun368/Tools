@@ -14,9 +14,10 @@ echo 6. 发票查重
 echo 7. 启动 Grok / Codex / Gemini
 echo 8. 猫猫云 Clash 配置解密
 echo 9. USB 串口挂到 WSL
+echo 10. SpeedCat Clash 配置解密
 echo 0. 退出
 echo.
-set /p choice=请输入选择的编号（0-9）：
+set /p choice=请输入选择的编号（0-10）：
 
 if "%choice%"=="1" (
     python wav_to_c_array.py
@@ -52,6 +53,10 @@ if "%choice%"=="8" (
 )
 if "%choice%"=="9" (
     powershell -ExecutionPolicy Bypass -File "%~dp0usb_serial-wsl.ps1"
+    goto end
+)
+if "%choice%"=="10" (
+    python speedcat_clash.py
     goto end
 )
 if "%choice%"=="0" (

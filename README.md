@@ -23,6 +23,7 @@
 - [9. USB 串口挂到 WSL](#9-usb-串口挂到-wsl-usb_serial-wslps1)
 - [10. SSCOM 串口助手](#10-sscom-串口助手-sscom-qt)
 - [11. PortMonitor 端口监视](#11-portmonitor-端口监视-portmonitor-qt)
+- [12. SpeedCat Clash 解密](#12-speedcat-clash-配置解密-speedcat_clashpy)
 - [共享 Avalonia 主题](#共享-avalonia-主题-sharedsttheme)
 - [环境与依赖](#环境与依赖)
 - [用 run.bat 启动](#用-runbat-启动)
@@ -64,6 +65,7 @@ Windows 建议用 `py` 启动器；也可用 `python`。
 | 9 | USB→WSL 串口 | `usb_serial-wsl.ps1` | PowerShell（需 usbipd） |
 | 10 | SSCOM 串口助手 | `sscom-qt/` | C++ / Qt6 |
 | 11 | PortMonitor 端口监视 | `portmonitor-qt/` | C++ / Qt6 |
+| 12 | SpeedCat Clash 解密 | `speedcat_clash.py` | CLI |
 
 ---
 
@@ -269,6 +271,23 @@ Qt6 程序，只监视 **串口**、**USB**、**USB SCSI**。深色界面：设�
 
 ---
 
+## 12. SpeedCat Clash 配置解密 (`speedcat_clash.py`)
+
+把 SpeedCat 写在本机的加密 Clash/mihomo 配置解成明文。
+
+```bash
+py -m pip install cryptography
+py speedcat_clash.py
+# 或指定路径
+py speedcat_clash.py <加密文件> <明文输出>
+```
+
+默认读取 `%APPDATA%\SpeedCat\SpeedCat\config.yaml` 和 `profiles\*.yaml`，在脚本同目录写出 `speedcat.config.decrypted.yaml`、`speedcat.<配置 id>.decrypted.yaml`。
+
+**注意**：明文含节点密码。`speedcat*.decrypted.yaml` 已在 `.gitignore`，勿外传或提交。`config.yaml` 是客户端合并后的运行配置，`profiles` 里是订阅原文。
+
+---
+
 ## 共享 Avalonia 主题 (`shared/St.Theme/`)
 
 `ProfessionalDark.axaml`（VS 工具风色板，`StAccent` #007ACC 等）是早先 Avalonia 界面用的色板。现在的 Qt 版 SSCOM / PortMonitor 不引用它。
@@ -293,7 +312,7 @@ Qt6 程序，只监视 **串口**、**USB**、**USB SCSI**。深色界面：设�
 | `pyserial` | 串口帧校验 / 串口波形 |
 | `numpy` / `matplotlib` | 数值与绘图 |
 | `pyqtgraph` / `PyQt5` | 串口波形 GUI |
-| `cryptography` | 猫猫云解密 |
+| `cryptography` | 猫猫云 / SpeedCat 解密 |
 | `pandas` / `pdfplumber` / `openpyxl` | 发票查重与 Excel 导出 |
 
 ```bash
@@ -324,6 +343,7 @@ SSCOM 与 PortMonitor 的 Qt 工程需 **CMake ≥ 3.16**、**Qt 6**（Widgets�
 7. CLI 启动器（Grok / Codex / Gemini）  
 8. 猫猫云 Clash 解密  
 9. USB 串口 → WSL  
+10. SpeedCat Clash 解密  
 0 / q. 退出  
 
 也可直接：

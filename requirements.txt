@@ -13,7 +13,7 @@ matplotlib>=3.5.0
 pyqtgraph>=0.13.0
 PyQt5>=5.15.0
 
-# 猫猫云 Clash 配置解密（AES）
+# 猫猫云 / SpeedCat Clash 配置解密（AES）
 cryptography>=42.0.0
 
 # 发票查重（PDF 解析 + Excel）
