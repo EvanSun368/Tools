@@ -11,7 +11,7 @@ echo 3. 串口波形显示
 echo 4. 串口长度帧校验
 echo 5. 数据波形绘图
 echo 6. 发票查重
-echo 7. 启动 Grok / Codex / Gemini
+echo 7. 启动 Grok / Codex / Antigravity
 echo 8. 猫猫云 Clash 配置解密
 echo 9. USB 串口挂到 WSL
 echo 10. SpeedCat Clash 配置解密

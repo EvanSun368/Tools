@@ -60,7 +60,7 @@ Windows 建议用 `py` 启动器；也可用 `python`。
 | 4 | 串口长度帧校验 | `serial_tools/serial_frame_check.py` | CLI |
 | 5 | 数据波形绘图 | `数据波形生成器.py` | GUI |
 | 6 | 发票查重 | `fapiao_check.py` | GUI |
-| 7 | Grok/Codex/Gemini 启动器 | `start_grok.bat` | Windows |
+| 7 | Grok/Codex/Antigravity 启动器 | `start_grok.bat` | Windows |
 | 8 | 猫猫云 Clash 解密 | `maomaoyun_clash.py` | CLI |
 | 9 | USB→WSL 串口 | `usb_serial-wsl.ps1` | PowerShell（需 usbipd） |
 | 10 | SSCOM 串口助手 | `sscom-qt/` | C++ / Qt6 |
@@ -205,12 +205,12 @@ py fapiao_check.py
 
 ## 7. CLI 启动器 (`start_grok.bat`)
 
-在最近使用的目录里启动 Grok、Codex 或 Gemini。可选手工具、目录、是否在 WSL 中启动、是否走本机 VPN 代理。
+在最近使用的目录里启动 Grok、Codex 或 Antigravity。可选手工具、目录、是否在 WSL 中启动、是否走本机 VPN 代理。
 
 - **运行**：双击 `start_grok.bat`，或在 `run.bat` 菜单中选择对应项。
-- **配置**：同目录 `cli_launcher.json`（`vpnPort`、`useVpn`、`wsl`、`tool`、`recentDirs`）。`tool` 为 `grok` / `codex` / `gemini`。最近目录最多 20 个。若仍有旧名 `grok_launcher.json`，首次启动会改名为 `cli_launcher.json`。该文件仅本机保存，**不进版本库**。
+- **配置**：同目录 `cli_launcher.json`（`vpnPort`、`useVpn`、`wsl`、`tool`、`recentDirs`）。`tool` 为 `grok` / `codex` / `antigravity`。已保存的 `gemini` 会按 Antigravity 打开。最近目录最多 20 个。若仍有旧名 `grok_launcher.json`，首次启动会改名为 `cli_launcher.json`。该文件仅本机保存，**不进版本库**。
 - **代理**：仅勾选「使用本机 VPN」时设置 `HTTP_PROXY` / `HTTPS_PROXY`；默认端口 `10090`。
-- **Windows**：Grok / Gemini 在所选目录开 `cmd`；Codex 由 npm 装为 `codex.ps1`，故用 PowerShell 启动。
+- **Windows**：Grok / Antigravity 在所选目录开 `cmd`，命令名为 `antigravity`；Codex 由 npm 装为 `codex.ps1`，故用 PowerShell 启动。
 - **WSL**：勾选后将 Windows 路径转为 WSL 路径再执行；优先 `$HOME/.grok/bin`、`$HOME/.local/bin`。
 
 ---
@@ -340,7 +340,7 @@ SSCOM 与 PortMonitor 的 Qt 工程需 **CMake ≥ 3.16**、**Qt 6**（Widgets�
 4. 串口长度帧校验  
 5. 数据波形绘图  
 6. 发票查重  
-7. CLI 启动器（Grok / Codex / Gemini）  
+7. CLI 启动器（Grok / Codex / Antigravity）  
 8. 猫猫云 Clash 解密  
 9. USB 串口 → WSL  
 10. SpeedCat Clash 解密  
