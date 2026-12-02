@@ -210,8 +210,8 @@ py fapiao_check.py
 - **运行**：双击 `start_grok.bat`，或在 `run.bat` 菜单中选择对应项。
 - **配置**：同目录 `cli_launcher.json`（`vpnPort`、`useVpn`、`wsl`、`tool`、`recentDirs`）。`tool` 为 `grok` / `codex` / `antigravity`。已保存的 `gemini` 会按 Antigravity 打开。最近目录最多 20 个。若仍有旧名 `grok_launcher.json`，首次启动会改名为 `cli_launcher.json`。该文件仅本机保存，**不进版本库**。
 - **代理**：仅勾选「使用本机 VPN」时设置 `HTTP_PROXY` / `HTTPS_PROXY`；默认端口 `10090`。
-- **Windows**：Grok / Antigravity 在所选目录开 `cmd`，命令名为 `antigravity`；Codex 由 npm 装为 `codex.ps1`，故用 PowerShell 启动。
-- **WSL**：勾选后将 Windows 路径转为 WSL 路径再执行；优先 `$HOME/.grok/bin`、`$HOME/.local/bin`。
+- **Windows**：Grok / Antigravity 在所选目录开 `cmd`。Antigravity 的命令是 `agy`；Codex 由 npm 装为 `codex.ps1`，故用 PowerShell 启动。
+- **WSL**：勾选后将 Windows 路径转为 WSL 路径，再执行 `grok`、`codex` 或 `agy`。优先 `$HOME/.grok/bin`、`$HOME/.local/bin`、`$HOME/.npm-global/bin`。配置里的 `tool` 仍写 `antigravity`，启动命令是 `agy`。
 
 ---
 
