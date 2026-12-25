@@ -15,9 +15,10 @@ echo 7. 启动 Grok / Codex / Antigravity
 echo 8. 猫猫云 Clash 配置解密
 echo 9. USB 串口挂到 WSL
 echo 10. SpeedCat Clash 配置解密
+echo 11. DMR 误码率监测
 echo 0. 退出
 echo.
-set /p choice=请输入选择的编号（0-10）：
+set /p choice=请输入选择的编号（0-11）：
 
 if "%choice%"=="1" (
     python wav_to_c_array.py
@@ -57,6 +58,10 @@ if "%choice%"=="9" (
 )
 if "%choice%"=="10" (
     python speedcat_clash.py
+    goto end
+)
+if "%choice%"=="11" (
+    python dmr_ber_monitor/dmr_ber_monitor_gui.py
     goto end
 )
 if "%choice%"=="0" (

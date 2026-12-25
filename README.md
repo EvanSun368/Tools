@@ -24,7 +24,7 @@
 - [10. SSCOM 串口助手](#10-sscom-串口助手-sscom-qt)
 - [11. PortMonitor 端口监视](#11-portmonitor-端口监视-portmonitor-qt)
 - [12. SpeedCat Clash 解密](#12-speedcat-clash-配置解密-speedcat_clashpy)
-- [共享 Avalonia 主题](#共享-avalonia-主题-sharedsttheme)
+- [13. DMR 误码率监测](#13-dmr-误码率监测-dmr_ber_monitorpy)
 - [环境与依赖](#环境与依赖)
 - [用 run.bat 启动](#用-runbat-启动)
 - [协作说明](#协作说明)
@@ -66,6 +66,7 @@ Windows 建议用 `py` 启动器；也可用 `python`。
 | 10 | SSCOM 串口助手 | `sscom-qt/` | C++ / Qt6 |
 | 11 | PortMonitor 端口监视 | `portmonitor-qt/` | C++ / Qt6 |
 | 12 | SpeedCat Clash 解密 | `speedcat_clash.py` | CLI |
+| 13 | DMR 误码率监测 | `dmr_ber_monitor/` | GUI（tkinter）/ CLI |
 
 ---
 
@@ -263,8 +264,8 @@ cmake --build sscom-qt/build -j
 
 Qt6 程序，只监视 **串口**、**USB**、**USB SCSI**。深色界面：设备树、数据表 / 行视图 / 终端 / 转储 / SCSI、底部 HEX。不需要注册或登录，也不附带内核驱动。
 
-- 串口是独占打开（默认 115200 8N1）。端口已被其它程序占用时无法旁路监听。
-- USB 实时抓包依赖本机 [USBPcap](https://desowin.org/usbpcap/)，并且要以管理员身份运行。
+- 串口监视不打开、不占用 COM。其它程序可以继续使用该口；字节从 USB 串口的传输里取出。板载串口和虚拟串口不在 USB 上，不能这样旁路。
+- 实时监视依赖本机 [USBPcap](https://desowin.org/usbpcap/)，并且要以管理员身份运行。本程序不代发串口数据。
 - SCSI 只解码 Bulk-Only。离线可打开 `.pcap` / `.pcapng`，示例在 `portmonitor-qt/samples/usb-msc-sample.pcap`。
 
 说明与构建见 [`portmonitor-qt/README.md`](portmonitor-qt/README.md)。**不在** `run.bat` 菜单中。
@@ -288,17 +289,38 @@ py speedcat_clash.py <加密文件> <明文输出>
 
 ---
 
-## 共享 Avalonia 主题 (`shared/St.Theme/`)
+## 13. DMR 误码率监测 (`dmr_ber_monitor/`)
 
-`ProfessionalDark.axaml`（VS 工具风色板，`StAccent` #007ACC 等）是早先 Avalonia 界面用的色板。现在的 Qt 版 SSCOM / PortMonitor 不引用它。
+针对无法修改源码的 PC 测试软件，非侵入式长时间监测 DMR Radio 误码率（BER）并落盘 CSV、输出统计汇总。提供 **tkinter 轻量桌面 GUI**（`dmr_ber_monitor_gui.py`，无额外界面库依赖，`run.bat` 及无参数运行 `dmr_ber_monitor.py` 默认启动）和 **CLI**（`dmr_ber_monitor.py --cli`）两种入口，共用同一套双模式采集核心。
 
-```xml
-<ProjectReference Include="..\shared\St.Theme\St.Theme.csproj" />
-<!-- App.axaml -->
-<ResourceInclude Source="avares://St.Theme/Themes/ProfessionalDark.axaml"/>
+### 采集方式（双模式）
+
+- **Win32 控件文本读取（默认优先）**：通过 `WM_GETTEXT` 读取标准控件文本，零额外依赖、速度快；若本机安装了 `uiautomation`，也会自动增强读取。
+- **屏幕区域 OCR 识别（自动回退）**：当控件文本不可读或解析失败时，自动截取该区域并调用 Windows 内置 `Windows.Media.Ocr` 识别（通过常驻 PowerShell 子进程，配合 `Pillow` 灰度/反色/放大/对比度预处理，无需下载额外 OCR 模型）。
+
+### 使用方法
+
+```bash
+# GUI 桌面版（推荐；无参数运行 dmr_ber_monitor.py 也会自动启动 GUI）
+py dmr_ber_monitor/dmr_ber_monitor_gui.py
+
+# CLI 交互式向导
+py dmr_ber_monitor/dmr_ber_monitor.py --cli
+
+# 指定 OCR 区域直接运行（采样 2s，阈值 1%）
+py dmr_ber_monitor/dmr_ber_monitor.py --mode ocr --bbox 100,200,260,240 --interval 2 --threshold 1
+
+# 指定控件句柄（优先 Win32，失败自动回退 OCR）
+py dmr_ber_monitor/dmr_ber_monitor.py --mode auto --hwnd 0x001204A8 --interval 1 --only-changed
+
+# 对已保存的 CSV 日志重新输出统计汇总
+py dmr_ber_monitor/dmr_ber_monitor.py --summary dmr_ber_monitor/ber_logs/ber_20261225_120000.csv --threshold 1
 ```
 
-详见 [`shared/St.Theme/README.md`](shared/St.Theme/README.md)。
+- 日志默认保存到 `dmr_ber_monitor/ber_logs/ber_YYYYMMDD_HHMMSS.csv`（`utf-8-sig`，Excel 可直接打开），**每条记录立即 `flush`**，防止长时间测试中断丢失数据。
+- 按 `Ctrl+C` 或达到 `--duration` 后自动输出统计汇总：最小值 / 最大值 / 平均值 / 中位数 / 标准差 / P95 / P99 / 零误码率 / 区间分布 / 超限次数与最长连续超限。
+- 常用参数：`--interval`（采样间隔秒）、`--duration`（总时长秒，0 为不限）、`--threshold`（告警阈值 %）、`--regex`（自定义提取正则，取第 1 捕获组）、`--unit auto|percent|ratio`、`--only-changed`。
+- `ber_logs/` 已加入 `.gitignore`，不会提交运行日志与 `last_config.json`。
 
 ---
 
@@ -314,10 +336,13 @@ py speedcat_clash.py <加密文件> <明文输出>
 | `pyqtgraph` / `PyQt5` | 串口波形 GUI |
 | `cryptography` | 猫猫云 / SpeedCat 解密 |
 | `pandas` / `pdfplumber` / `openpyxl` | 发票查重与 Excel 导出 |
+| `Pillow` | DMR 误码率监测（截图与预处理，配合 Windows 内置 OCR） |
 
 ```bash
 py -m pip install -r requirements.txt
 ```
+
+独立工具子目录（如 `dmr_ber_monitor/`、`serial_waveform/`、`serial_tools/`）也各自提供 `requirements.txt` 与 `install_deps.bat`，双击对应目录下的 `install_deps.bat` 即可一键安装该工具所需依赖。
 
 LVGL 字体助手另需 Node.js + `lv_font_conv`。  
 USB→WSL 另需本机安装 `usbipd`。
@@ -344,6 +369,7 @@ SSCOM 与 PortMonitor 的 Qt 工程需 **CMake ≥ 3.16**、**Qt 6**（Widgets�
 8. 猫猫云 Clash 解密  
 9. USB 串口 → WSL  
 10. SpeedCat Clash 解密  
+11. DMR 误码率监测  
 0 / q. 退出  
 
 也可直接：

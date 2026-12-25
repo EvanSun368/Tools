@@ -29,7 +29,7 @@ MANIFEST
 # PyInstaller
 #  Usually these files are written by a python script from a template
 #  before PyInstaller builds the exe, so as to inject date/other infos into it.
-# *.manifest  # disabled: conflicts with Avalonia app.manifest
+*.manifest
 *.spec
 
 # Installer logs
@@ -177,7 +177,10 @@ grok_recent_dirs.json
 # 串口帧校验运行日志
 serial_logs/
 
-# --- C# / Avalonia (sscom, shared/St.Theme) ---
+# DMR 误码率监测运行日志与本机上次配置
+ber_logs/
+
+# --- Visual Studio / MSVC（Qt 工程构建产物） ---
 **/bin/
 **/obj/
 **/publish/
@@ -185,10 +188,3 @@ serial_logs/
 *.user
 *.suo
 *.nupkg
-# Python template ignores *.manifest; keep Avalonia app manifests
-!**/app.manifest
-
-# Avalonia layout preview shots (generated under repo root; keep local only)
-/tools-sscom-main.png
-/tools-sscom-ext.png
-/tools-portmonitor-main.png

@@ -1,0 +1,5 @@
+# DMR 误码率监测工具依赖
+# GUI 使用 Python 内置 tkinter，无需额外安装界面库
+
+# 屏幕截图与预处理（配合 Windows 内置 OCR）
+Pillow>=9.0.0
