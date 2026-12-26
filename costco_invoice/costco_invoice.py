@@ -10,10 +10,13 @@ import sys
 from urllib.parse import urlsplit
 import webbrowser
 
+from invoice_profile import configure, read_profile, show_copy_panel
+
 ENTRY_HOST = "www.costco.com.cn"
 ENTRY_PATH = "/ims-mobile/mobile-check"
 FIELDS = ("order_id", "amount", "invoice_url")
 DEFAULT_STATE = Path.home() / ".tools-costco-invoice" / "progress.sqlite3"
+DEFAULT_PROFILE = DEFAULT_STATE.with_name("profile.json")
 
 
 @dataclass(frozen=True)
@@ -92,8 +95,18 @@ def resolve(path, oid, status):
         return count == 1
 
 
-def run(args, ask=input, open_page=webbrowser.open):
+def run(args, ask=input, open_page=webbrowser.open, show_profile=show_copy_panel):
     path = args.state
+    profile_path = args.profile
+    if args.configure:
+        configure(profile_path, ask)
+        return 0
+    if args.login:
+        order = read_orders(args.csv)[0]
+        print("将用默认浏览器打开官方开票入口。若要求登录，请在官方页面完成。")
+        if not open_page(order.url, new=2):
+            raise ValueError("浏览器未打开；请到官方 App 或小程序办理。")
+        return 0
     if args.resolve is not None:
         oid, decision = args.resolve
         if decision not in {"done", "retry"} or statuses(path).get(oid) != "review":
@@ -114,6 +127,7 @@ def run(args, ask=input, open_page=webbrowser.open):
     print(f"共 {len(orders)} 笔，待办理 {len(current)} 笔，待办理金额合计 ¥{sum(o.amount for o in current):.2f}。")
     if not args.apply or not current:
         return 0
+    profile = read_profile(profile_path)
     if ask("逐笔打开官网，由你核对抬头、税号、金额并提交。输入 YES 开始：") != "YES":
         return 0
     init_state(path)
@@ -132,7 +146,17 @@ def run(args, ask=input, open_page=webbrowser.open):
         if not open_page(order.url, new=2):
             print("浏览器未能打开，订单保留为待核对。")
             break
-        answer = ask("官网已明确显示开票成功或已开具？仅在确认后输入 DONE；否则回车暂停：")
+        prompt = "已明确开具请输入 DONE；否则回车暂停"
+        if profile:
+            prompt += "；输入 P 打开本机开票资料"
+        answer = ask(prompt + "：")
+        while profile and answer.strip().upper() == "P":
+            try:
+                show_profile(profile)
+            except ValueError as exc:
+                print(exc, file=sys.stderr)
+                print("也可在官网手动填写。", file=sys.stderr)
+            answer = ask(prompt + "：")
         if answer != "DONE":
             print("结果未确认，已暂停；请先到官网核对后再处理。")
             break
@@ -147,16 +171,33 @@ def main():
     parser.add_argument("--apply", action="store_true", help="逐笔打开官方网页，默认仅预览")
     parser.add_argument("--state", type=Path, default=DEFAULT_STATE, help="本地进度库")
     parser.add_argument("--resolve", nargs=2, metavar=("ORDER_ID", "done|retry"), help="手动核对中断的订单")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--login", action="store_true", help="通过清单第一笔打开官方入口，手动登录")
+    mode.add_argument("--configure", action="store_true", help="设置本地开票抬头、税号、收件邮箱")
+    parser.add_argument("--profile", type=Path, default=DEFAULT_PROFILE, help="本机发票资料路径")
     args = parser.parse_args()
-    if args.resolve and (args.csv or args.apply):
-        parser.error("--resolve 不与清单或 --apply 同用")
+    if args.resolve and (args.csv or args.apply or args.configure or args.login):
+        parser.error("--resolve 须单独使用")
+    if args.configure and (args.csv or args.apply):
+        parser.error("--configure 不与清单或 --apply 同用")
+    if args.login and (not args.csv or args.apply):
+        parser.error("--login 需要提供清单，不与 --apply 同用")
     try:
-        if args.csv is None and args.resolve is None:
+        if args.csv is None and args.resolve is None and not args.configure:
+            choice = input("[1] 预览/办理  [2] 打开官方入口登录  [3] 配置发票资料（回车退出）：").strip()
+            if not choice:
+                return 0
+            if choice == "3":
+                args.configure = True
+                return run(args)
+            if choice not in {"1", "2"}:
+                raise ValueError("请输入 1、2 或 3。")
+            args.login = choice == "2"
             entry = input("请输入本地 CSV 路径（回车退出）：").strip().strip('"')
             if not entry:
                 return 0
             args.csv = Path(entry)
-            args.apply = input("输入 A 进入逐笔办理，回车仅预览：").strip().upper() == "A"
+            args.apply = not args.login and input("输入 A 进入逐笔办理，回车仅预览：").strip().upper() == "A"
         return run(args)
     except (EOFError, KeyboardInterrupt):
         print("\n已停止；如有待核对订单，请先确认官网状态。", file=sys.stderr)

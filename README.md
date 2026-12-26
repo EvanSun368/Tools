@@ -328,7 +328,7 @@ py dmr_ber_monitor/dmr_ber_monitor.py --summary dmr_ber_monitor/ber_logs/ber_202
 
 ## 14. 开市客电子发票批量辅助申请
 
-导入自己的开票清单，先预览金额，再逐笔打开官方页面人工确认提交；已办和待核对进度保存在本机。Python 3.9+，无额外依赖。使用 `python costco_invoice/costco_invoice.py` 或 `run.bat` 菜单 12。见[使用说明](costco_invoice/README.md)。
+导入开票清单，支持打开官方页面登录、本机配置发票抬头、税号及收件邮箱。预览金额后逐笔在官方页面确认提交；已办和待核对进度保存在本机。Python 3.9+，无额外依赖。使用 `python costco_invoice/costco_invoice.py` 或 `run.bat` 菜单 12。见[使用说明](costco_invoice/README.md)。
 
 ---
 
