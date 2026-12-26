@@ -16,9 +16,10 @@ echo 8. 猫猫云 Clash 配置解密
 echo 9. USB 串口挂到 WSL
 echo 10. SpeedCat Clash 配置解密
 echo 11. DMR 误码率监测
+echo 12. 开市客电子发票批量辅助申请
 echo 0. 退出
 echo.
-set /p choice=请输入选择的编号（0-11）：
+set /p choice=请输入选择的编号（0-12）：
 
 if "%choice%"=="1" (
     python wav_to_c_array.py
@@ -62,6 +63,10 @@ if "%choice%"=="10" (
 )
 if "%choice%"=="11" (
     python dmr_ber_monitor/dmr_ber_monitor_gui.py
+    goto end
+)
+if "%choice%"=="12" (
+    python "%~dp0costco_invoice\costco_invoice.py"
     goto end
 )
 if "%choice%"=="0" (

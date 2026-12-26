@@ -1,0 +1,5 @@
+/orders*.csv
+!/orders.example.csv
+/*.sqlite3*
+/*.har
+/profile*.json
