@@ -25,6 +25,7 @@
 - [11. PortMonitor 端口监视](#11-portmonitor-端口监视-portmonitor-qt)
 - [12. SpeedCat Clash 解密](#12-speedcat-clash-配置解密-speedcat_clashpy)
 - [13. DMR 误码率监测](#13-dmr-误码率监测-dmr_ber_monitorpy)
+- [14. 开市客电子发票批量辅助申请](#14-开市客电子发票批量辅助申请)
 - [环境与依赖](#环境与依赖)
 - [用 run.bat 启动](#用-runbat-启动)
 - [协作说明](#协作说明)
@@ -67,6 +68,7 @@ Windows 建议用 `py` 启动器；也可用 `python`。
 | 11 | PortMonitor 端口监视 | `portmonitor-qt/` | C++ / Qt6 |
 | 12 | SpeedCat Clash 解密 | `speedcat_clash.py` | CLI |
 | 13 | DMR 误码率监测 | `dmr_ber_monitor/` | GUI（tkinter）/ CLI |
+| 14 | 开市客电子发票批量辅助申请 | `costco_invoice/` | CLI |
 
 ---
 
@@ -321,6 +323,12 @@ py dmr_ber_monitor/dmr_ber_monitor.py --summary dmr_ber_monitor/ber_logs/ber_202
 - 按 `Ctrl+C` 或达到 `--duration` 后自动输出统计汇总：最小值 / 最大值 / 平均值 / 中位数 / 标准差 / P95 / P99 / 零误码率 / 区间分布 / 超限次数与最长连续超限。
 - 常用参数：`--interval`（采样间隔秒）、`--duration`（总时长秒，0 为不限）、`--threshold`（告警阈值 %）、`--regex`（自定义提取正则，取第 1 捕获组）、`--unit auto|percent|ratio`、`--only-changed`。
 - `ber_logs/` 已加入 `.gitignore`，不会提交运行日志与 `last_config.json`。
+
+---
+
+## 14. 开市客电子发票批量辅助申请
+
+导入自己的开票清单，先预览金额，再逐笔打开官方页面人工确认提交；已办和待核对进度保存在本机。Python 3.9+，无额外依赖。使用 `python costco_invoice/costco_invoice.py` 或 `run.bat` 菜单 12。见[使用说明](costco_invoice/README.md)。
 
 ---
 
