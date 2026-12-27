@@ -23,3 +23,6 @@ openpyxl>=3.0.0
 
 # DMR 误码率监测（截图与预处理，配合 Windows 内置 OCR）
 Pillow>=9.0.0
+
+# 开市客批量开票与发票导出（HTTP 请求）
+requests>=2.28.0

@@ -180,6 +180,10 @@ serial_logs/
 # DMR 误码率监测运行日志与本机上次配置
 ber_logs/
 
+# 开市客批量开票本机配置（含 Token 与抬头信息）与默认导出目录
+costco_invoice_config.json
+costco_invoices/
+
 # --- Visual Studio / MSVC（Qt 工程构建产物） ---
 **/bin/
 **/obj/

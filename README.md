@@ -24,7 +24,8 @@
 - [10. SSCOM 串口助手](#10-sscom-串口助手-sscom-qt)
 - [11. PortMonitor 端口监视](#11-portmonitor-端口监视-portmonitor-qt)
 - [12. SpeedCat Clash 解密](#12-speedcat-clash-配置解密-speedcat_clashpy)
-- [13. DMR 误码率监测](#13-dmr-误码率监测-dmr_ber_monitorpy)
+- [13. DMR 误码率监测](#13-dmr-误码率监测-dmr_ber_monitor)
+- [14. 开市客批量开票与导出](#14-开市客批量开票与导出-costco_invoicepy)
 - [环境与依赖](#环境与依赖)
 - [用 run.bat 启动](#用-runbat-启动)
 - [协作说明](#协作说明)
@@ -67,6 +68,7 @@ Windows 建议用 `py` 启动器；也可用 `python`。
 | 11 | PortMonitor 端口监视 | `portmonitor-qt/` | C++ / Qt6 |
 | 12 | SpeedCat Clash 解密 | `speedcat_clash.py` | CLI |
 | 13 | DMR 误码率监测 | `dmr_ber_monitor/` | GUI（tkinter）/ CLI |
+| 14 | 开市客批量开票与导出 | `costco_invoice.py` | GUI |
 
 ---
 
@@ -324,6 +326,26 @@ py dmr_ber_monitor/dmr_ber_monitor.py --summary dmr_ber_monitor/ber_logs/ber_202
 
 ---
 
+## 14. 开市客批量开票与导出 (`costco_invoice.py`)
+
+面向开市客（Costco China）APP 的批量开发票与发票导出 GUI 工具。
+
+### 主要功能
+
+- **凭据导入**：支持直接粘贴 `costco-authorization` Token，或点击「从 HAR 导入」自动从抓包 `.har` 文件提取。
+- **时间段与渠道筛选**：支持自定义开始/结束日期（`YYYY-MM-DD`）及「本月 / 上月 / 近30天 / 近90天 / 本年」快捷预设，可按全部 / 门店(WH) / 电商(EC) 筛选。
+- **发票信息设置与校验**：支持企业/个人抬头、数电普票/专票、税号、邮箱、开户行、账号、地址等配置并本地保存；内置 **GB 32100-2015 18位统一社会信用代码 Mod-31 校验**、邮箱/银行账号/电话格式校验，并支持调用开市客接口**联网检索并自动填充企业抬头**。
+- **批量开发票**：自动查询所选时间段内每笔订单的开票状态，一键为所有未开票订单批量申请开具电子发票（提交前弹窗汇总确认）。
+- **批量导出发票**：一键下载时间段内所有已开发票 PDF（优先百望直链，无直链时自动回退开市客 PDF 代理接口），并生成 `开市客发票汇总_<开始>_<结束>.xlsx`。
+
+```bash
+py costco_invoice.py
+```
+
+**注意**：本机配置 `costco_invoice_config.json`（含 Token 与发票抬头信息）及默认导出目录 `costco_invoices/` 已加入 `.gitignore`，不会提交到版本库。
+
+---
+
 ## 环境与依赖
 
 - **Python 3.x**（带 tkinter；多数 GUI 工具需要）
@@ -337,6 +359,7 @@ py dmr_ber_monitor/dmr_ber_monitor.py --summary dmr_ber_monitor/ber_logs/ber_202
 | `cryptography` | 猫猫云 / SpeedCat 解密 |
 | `pandas` / `pdfplumber` / `openpyxl` | 发票查重与 Excel 导出 |
 | `Pillow` | DMR 误码率监测（截图与预处理，配合 Windows 内置 OCR） |
+| `requests` | 开市客批量开票与发票导出 |
 
 ```bash
 py -m pip install -r requirements.txt
@@ -370,6 +393,7 @@ SSCOM 与 PortMonitor 的 Qt 工程需 **CMake ≥ 3.16**、**Qt 6**（Widgets�
 9. USB 串口 → WSL  
 10. SpeedCat Clash 解密  
 11. DMR 误码率监测  
+12. 开市客批量开票与导出  
 0 / q. 退出  
 
 也可直接：
