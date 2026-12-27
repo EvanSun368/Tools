@@ -25,7 +25,7 @@
 - [11. PortMonitor 端口监视](#11-portmonitor-端口监视-portmonitor-qt)
 - [12. SpeedCat Clash 解密](#12-speedcat-clash-配置解密-speedcat_clashpy)
 - [13. DMR 误码率监测](#13-dmr-误码率监测-dmr_ber_monitor)
-- [14. 开市客批量开票与导出](#14-开市客批量开票与导出-costco_invoicepy)
+- [14. 开市客批量开票与导出](#14-开市客批量开票与导出-costco_invoice)
 - [环境与依赖](#环境与依赖)
 - [用 run.bat 启动](#用-runbat-启动)
 - [协作说明](#协作说明)
@@ -68,7 +68,7 @@ Windows 建议用 `py` 启动器；也可用 `python`。
 | 11 | PortMonitor 端口监视 | `portmonitor-qt/` | C++ / Qt6 |
 | 12 | SpeedCat Clash 解密 | `speedcat_clash.py` | CLI |
 | 13 | DMR 误码率监测 | `dmr_ber_monitor/` | GUI（tkinter）/ CLI |
-| 14 | 开市客批量开票与导出 | `costco_invoice.py` | GUI |
+| 14 | 开市客批量开票与导出 | `costco_invoice/` | GUI（tkinter） |
 
 ---
 
@@ -326,7 +326,7 @@ py dmr_ber_monitor/dmr_ber_monitor.py --summary dmr_ber_monitor/ber_logs/ber_202
 
 ---
 
-## 14. 开市客批量开票与导出 (`costco_invoice.py`)
+## 14. 开市客批量开票与导出 (`costco_invoice/`)
 
 面向开市客（Costco China）APP 的批量开发票与发票导出 GUI 工具。
 
@@ -339,10 +339,11 @@ py dmr_ber_monitor/dmr_ber_monitor.py --summary dmr_ber_monitor/ber_logs/ber_202
 - **批量导出发票**：一键下载时间段内所有已开发票 PDF（优先百望直链，无直链时自动回退开市客 PDF 代理接口），并生成 `开市客发票汇总_<开始>_<结束>.xlsx`。
 
 ```bash
-py costco_invoice.py
+# 首次使用可双击 costco_invoice/install_deps.bat 安装专属依赖
+py costco_invoice/costco_invoice.py
 ```
 
-**注意**：本机配置 `costco_invoice_config.json`（含 Token 与发票抬头信息）及默认导出目录 `costco_invoices/` 已加入 `.gitignore`，不会提交到版本库。
+**注意**：本机配置 `costco_invoice/costco_invoice_config.json`（含 Token 与发票抬头信息）及默认导出目录 `costco_invoice/costco_invoices/` 已加入 `.gitignore`，不会提交到版本库。
 
 ---
 
@@ -365,7 +366,7 @@ py costco_invoice.py
 py -m pip install -r requirements.txt
 ```
 
-独立工具子目录（如 `dmr_ber_monitor/`、`serial_waveform/`、`serial_tools/`）也各自提供 `requirements.txt` 与 `install_deps.bat`，双击对应目录下的 `install_deps.bat` 即可一键安装该工具所需依赖。
+独立工具子目录（如 `dmr_ber_monitor/`、`costco_invoice/`、`serial_waveform/`、`serial_tools/`）也各自提供 `requirements.txt` 与 `install_deps.bat`，双击对应目录下的 `install_deps.bat` 即可一键安装该工具所需依赖。
 
 LVGL 字体助手另需 Node.js + `lv_font_conv`。  
 USB→WSL 另需本机安装 `usbipd`。

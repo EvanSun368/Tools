@@ -66,7 +66,7 @@ if "%choice%"=="11" (
     goto end
 )
 if "%choice%"=="12" (
-    python costco_invoice.py
+    python costco_invoice/costco_invoice.py
     goto end
 )
 if "%choice%"=="0" (
