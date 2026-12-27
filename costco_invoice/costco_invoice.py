@@ -95,6 +95,7 @@ class OrderRecord:
     org_code: str = ""
     mbr: str = ""
     seller_name: str = ""
+    invoice_title: str = ""
     query_error: str = ""
 
 
@@ -619,6 +620,19 @@ class CostcoInvoiceClient:
                 order.inv_status_text = "未开票"
         elif status == "2":
             order.inv_status_text = "已开票"
+            # 加油站订单默认自动开具个人发票，顺带查一次当前抬头以便识别是否需要换开为公司发票
+            if order.channel == "FUELSTATION":
+                try:
+                    invs = self.get_invoice_info(order.barcode, referer=order.invoice_url)
+                    if invs:
+                        title = str(invs[-1].get("invoiceTitle") or "").strip()
+                        order.invoice_title = title
+                        if title == "个人":
+                            order.inv_status_text = "已开票(个人·可换开)"
+                        elif title:
+                            order.inv_status_text = f"已开票({title})"
+                except Exception:
+                    pass
         elif status == "0" and inv_amt <= 0:
             order.inv_status_text = "可开金额为0"
         else:
@@ -638,9 +652,28 @@ class CostcoInvoiceClient:
             raise RuntimeError(str(body.get("resMsg") or body.get("resCode")))
         return body.get("data") or []
 
-    def issue_invoice(self, order: OrderRecord, profile: InvoiceProfile) -> Tuple[bool, str]:
-        """为单笔未开票订单申请开票"""
+    def check_replacement_eligible(self, transaction_no: str, referer: str = "") -> Tuple[bool, str]:
+        """校验已开票订单是否支持自助换开（每人每单最多 3 次）"""
+        resp = self.session.get(
+            f"{BASE_URL}/api/ims/api/v1/scanInvoicing/applyReplacement/{transaction_no}",
+            headers=self._ims_headers(referer=referer),
+            timeout=self.timeout,
+        )
+        resp.raise_for_status()
+        body = resp.json()
+        res_code = str(body.get("resCode") or "")
+        if res_code == "000000" and body.get("data") is True:
+            return True, "允许自助换开"
+        if res_code == "102106":
+            return False, "已超过自助换开次数(3次)，无法自助换开，请前往开票台处理"
+        return False, f"{body.get('resMsg') or '不允许换开'} (resCode={res_code})"
+
+    def issue_invoice(
+        self, order: OrderRecord, profile: InvoiceProfile, re_invoicing: bool = False
+    ) -> Tuple[bool, str]:
+        """为单笔订单申请开票（re_invoicing=False 为首次开票，True 为申请换开）"""
         is_personal = profile.title_type == "1"
+        flag = "1" if re_invoicing else "2"
         payload = {
             "invoiceInfoReq": {
                 "invoiceType": profile.invoice_type,
@@ -649,7 +682,7 @@ class CostcoInvoiceClient:
                 "invoiceTitleName": "",
                 "invoiceCode": "",
                 "sourceType": "4",
-                "reInvoicingFlag": "2",
+                "reInvoicingFlag": flag,
                 "remake": profile.remake.strip(),
                 "buyerTaxNo": "" if is_personal else profile.buyer_tax_no.strip().upper(),
                 "invoiceTitle": profile.invoice_title.strip(),
@@ -664,7 +697,7 @@ class CostcoInvoiceClient:
                 "specificElement": None,
             },
             "invoiceWay": "2",
-            "reInvoicingFlag": "2",
+            "reInvoicingFlag": flag,
             "posOrderReqList": [
                 {
                     "transactionBarcode": order.barcode,
@@ -927,6 +960,11 @@ class CostcoInvoiceApp:
         )
         self.btn_issue.pack(side=tk.LEFT, padx=(0, 6))
 
+        self.btn_reissue_fuel = ttk.Button(
+            action_row, text="加油个人票批量换开", command=self.batch_reissue_fuel_async
+        )
+        self.btn_reissue_fuel.pack(side=tk.LEFT, padx=(0, 6))
+
         self.btn_export = ttk.Button(
             action_row, text="导出所有已开发票 (PDF+Excel)", command=self.export_invoices_async
         )
@@ -1000,6 +1038,7 @@ class CostcoInvoiceApp:
             state = tk.DISABLED if busy else tk.NORMAL
             self.btn_fetch.config(state=state)
             self.btn_issue.config(state=state)
+            self.btn_reissue_fuel.config(state=state)
             self.btn_export.config(state=state)
             self.btn_stop.config(state=tk.NORMAL if busy else tk.DISABLED)
 
@@ -1083,6 +1122,7 @@ class CostcoInvoiceApp:
             self.tree.delete(*self.tree.get_children())
             unissued = 0
             issued = 0
+            fuel_personal = 0
             unissued_amt = 0.0
             for o in self.orders:
                 ch_label = CHANNEL_NAME_MAP.get(o.channel, o.channel or o.order_channel)
@@ -1104,8 +1144,11 @@ class CostcoInvoiceApp:
                     unissued_amt += o.invoiceable_amount
                 elif o.inv_status == "2":
                     issued += 1
+                    if o.channel == "FUELSTATION" and o.invoice_title == "个人":
+                        fuel_personal += 1
             self.summary_var.set(
-                f"共 {len(self.orders)} 笔订单 | 未开票: {unissued} 笔 (¥{unissued_amt:.2f}) | 已开票: {issued} 笔"
+                f"共 {len(self.orders)} 笔订单 | 未开票: {unissued} 笔 (¥{unissued_amt:.2f}) | "
+                f"已开票: {issued} 笔（含加油个人票可换开: {fuel_personal} 笔）"
             )
 
         self.root.after(0, _do)
@@ -1597,6 +1640,108 @@ class CostcoInvoiceApp:
                 summary = f"批量开票完成：成功 {ok_cnt} 笔，失败 {fail_cnt} 笔。"
                 self.log(summary)
                 self.root.after(0, lambda: messagebox.showinfo("批量开票完成", summary))
+            finally:
+                self.set_busy(False)
+
+        threading.Thread(target=_work, daemon=True).start()
+
+    # ---------- 核心功能 2B：加油站个人发票批量换开为公司发票 ----------
+    def batch_reissue_fuel_async(self):
+        if self.busy:
+            return
+        client = self._get_client()
+        if not client:
+            return
+
+        profile = self._get_profile()
+        if profile.title_type != "2":
+            messagebox.showwarning("请先选择企业抬头", "加油单换开为公司发票时，请将「抬头类型」设为「企业/单位」。")
+            return
+
+        errors, warnings = validate_invoice_profile(profile)
+        if errors:
+            messagebox.showerror(
+                "发票信息校验未通过",
+                "请先修正以下问题再换开：\n" + "\n".join(f"• {e}" for e in errors),
+            )
+            return
+
+        targets = [
+            o
+            for o in self.orders
+            if o.channel == "FUELSTATION" and o.inv_status == "2" and o.invoice_title == "个人"
+        ]
+        if not targets:
+            messagebox.showinfo(
+                "无可换开加油单",
+                "当前列表中没有「已开票且抬头为个人」的加油站订单（请先点击「拉取订单并查状态」）。",
+            )
+            return
+
+        total_amt = sum(o.trans_amount for o in targets)
+        inv_type_name = INVOICE_TYPE_MAP.get(profile.invoice_type, profile.invoice_type)
+        warn_text = ("\n\n注意：\n" + "\n".join(f"• {w}" for w in warnings)) if warnings else ""
+        confirm_msg = (
+            f"即将为 {len(targets)} 笔加油站「个人」发票批量申请换开为公司发票：\n\n"
+            f"• 合计金额：¥{total_amt:.2f}\n"
+            f"• 发票类型：{inv_type_name}\n"
+            f"• 目标抬头：{profile.invoice_title}\n"
+            f"• 纳税人识别号：{profile.buyer_tax_no}\n"
+            f"• 接收邮箱：{profile.mail or '(未填)'}\n"
+            f"• 说明：每笔订单最多支持自助换开 3 次。"
+            f"{warn_text}\n\n确认提交批量换开吗？"
+        )
+        if not messagebox.askyesno("确认加油票批量换开", confirm_msg):
+            return
+
+        self._save_config()
+        self.stop_event.clear()
+        self.set_busy(True)
+        self.progress_var.set(0)
+
+        def _work():
+            ok_cnt = 0
+            fail_cnt = 0
+            total = len(targets)
+            try:
+                self.log(f"开始批量换开加油站个人发票，共 {total} 笔...")
+                for idx, order in enumerate(targets, start=1):
+                    if self.stop_event.is_set():
+                        self.log("批量换开已手动停止。")
+                        break
+                    try:
+                        eligible, reason = client.check_replacement_eligible(
+                            order.barcode, referer=order.invoice_url
+                        )
+                        if not eligible:
+                            fail_cnt += 1
+                            order.inv_status_text = f"不可换开({reason})"
+                            self.log(f"[{idx}/{total}] 跳过 {order.barcode} -> {reason}")
+                        else:
+                            ok, msg = client.issue_invoice(order, profile, re_invoicing=True)
+                            if ok:
+                                ok_cnt += 1
+                                order.invoice_title = profile.invoice_title
+                                order.inv_status_text = f"已换开({profile.invoice_title})"
+                                self.log(
+                                    f"[{idx}/{total}] 换开成功 {order.barcode} (¥{order.trans_amount:.2f}) -> {msg}"
+                                )
+                            else:
+                                fail_cnt += 1
+                                order.inv_status_text = f"换开失败({msg})"
+                                self.log(f"[{idx}/{total}] 换开失败 {order.barcode} -> {msg}")
+                    except Exception as exc:
+                        fail_cnt += 1
+                        order.inv_status_text = f"换开异常({exc})"
+                        self.log(f"[{idx}/{total}] 换开异常 {order.barcode} -> {exc}")
+
+                    self.root.after(0, lambda v=(idx / max(total, 1)) * 100: self.progress_var.set(v))
+                    self._refresh_tree()
+                    time.sleep(0.5)
+
+                summary = f"加油票批量换开完成：成功 {ok_cnt} 笔，失败 {fail_cnt} 笔。"
+                self.log(summary)
+                self.root.after(0, lambda: messagebox.showinfo("批量换开完成", summary))
             finally:
                 self.set_busy(False)
 
