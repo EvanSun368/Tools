@@ -12,10 +12,13 @@
 import json
 import os
 import re
+import secrets
 import threading
 import time
+import webbrowser
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, quote, urlparse
 
@@ -25,6 +28,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 BASE_URL = "https://www.costco.com.cn"
+TENCENT_CAPTCHA_APP_ID = "197506561"
 CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "costco_invoice_config.json")
 
 DEFAULT_USER_AGENT = (
@@ -48,6 +52,7 @@ CHANNEL_NAME_MAP = {
     "FUELSTATION": "加油站",
     "EC": "电商",
     "WH": "门店",
+    "DM": "退货/服务台",
 }
 
 # GB 32100-2015 统一社会信用代码字符集与加权因子
@@ -80,6 +85,7 @@ class OrderRecord:
     site_code: str
     member_card_no: str
     invoice_url: str
+    trans_type_code: str = ""
     at: str = "1"
     cr: str = ""
     # 由 queryOrder 填充
@@ -236,6 +242,132 @@ def sanitize_filename(name: str) -> str:
     return re.sub(r'[\\/:*?"<>|]+', "_", name).strip()
 
 
+CAPTCHA_HTML_TEMPLATE = """<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>开市客登录滑块验证</title>
+  <script src="https://turing.captcha.qcloud.com/TJCaptcha.js"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+           background: #f5f7fa; color: #222; display: flex; justify-content: center; align-items: center;
+           min-height: 100vh; margin: 0; }
+    .card { background: #fff; border-radius: 10px; box-shadow: 0 4px 20px rgba(0,0,0,.08);
+            padding: 28px 32px; max-width: 420px; width: 90%; text-align: center; }
+    h2 { margin: 0 0 12px; font-size: 18px; }
+    p { color: #555; font-size: 14px; line-height: 1.6; }
+    button { margin-top: 14px; padding: 10px 22px; font-size: 14px; border: none; border-radius: 6px;
+             background: #e31837; color: #fff; cursor: pointer; }
+    button:hover { background: #c4142f; }
+    .ok { color: #16a34a; font-weight: 600; }
+    .err { color: #dc2626; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>开市客 (Costco) 安全验证</h2>
+    <p id="status">正在加载腾讯滑块验证码，请手动完成拼图验证...</p>
+    <button id="btn" onclick="openCaptcha()">打开滑块验证</button>
+  </div>
+  <script>
+    function report(payload) {
+      fetch('/callback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      }).catch(function() {});
+    }
+    function openCaptcha() {
+      var st = document.getElementById('status');
+      if (typeof TencentCaptcha === 'undefined') {
+        st.className = 'err';
+        st.innerText = '腾讯验证码脚本加载失败，请检查网络后刷新重试。';
+        return;
+      }
+      var captcha = new TencentCaptcha('__APP_ID__', function(res) {
+        if (res && res.ret === 0) {
+          st.className = 'ok';
+          st.innerText = '验证成功！正在通知本地工具发送短信验证码，可关闭此页面。';
+          document.getElementById('btn').style.display = 'none';
+          report({ ok: true, ticket: res.ticket, randstr: res.randstr });
+        } else {
+          st.className = 'err';
+          st.innerText = '验证已取消或未完成，可点击下方按钮重试。';
+          report({ ok: false, cancelled: true, ret: res ? res.ret : -1 });
+        }
+      });
+      captcha.show();
+    }
+    window.addEventListener('load', function() { setTimeout(openCaptcha, 300); });
+  </script>
+</body>
+</html>
+"""
+
+
+class LocalCaptchaServer:
+    """本地临时 HTTP 服务：用于在用户默认浏览器中完成腾讯滑块验证并回传 ticket/randstr"""
+
+    def __init__(self, app_id: str = TENCENT_CAPTCHA_APP_ID):
+        self.app_id = app_id
+        self.result: Optional[Dict[str, Any]] = None
+        self.done_event = threading.Event()
+        self._server: Optional[HTTPServer] = None
+        self._thread: Optional[threading.Thread] = None
+
+    def start(self) -> str:
+        parent = self
+        html_bytes = CAPTCHA_HTML_TEMPLATE.replace("__APP_ID__", self.app_id).encode("utf-8")
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(html_bytes)))
+                self.end_headers()
+                self.wfile.write(html_bytes)
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length) if length > 0 else b"{}"
+                try:
+                    data = json.loads(raw.decode("utf-8", errors="replace"))
+                except Exception:
+                    data = {"ok": False}
+                if data.get("ok"):
+                    parent.result = data
+                    parent.done_event.set()
+                resp = b'{"ok":true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(resp)))
+                self.end_headers()
+                self.wfile.write(resp)
+
+            def log_message(self, format, *args):
+                return
+
+        self._server = HTTPServer(("127.0.0.1", 0), Handler)
+        port = self._server.server_address[1]
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+        return f"http://127.0.0.1:{port}/"
+
+    def wait(self, timeout: float = 180.0) -> Optional[Dict[str, Any]]:
+        self.done_event.wait(timeout=timeout)
+        return self.result
+
+    def close(self):
+        self.done_event.set()
+        if self._server is not None:
+            try:
+                self._server.shutdown()
+                self._server.server_close()
+            except Exception:
+                pass
+            self._server = None
+
+
 class CostcoInvoiceClient:
     """开市客发票接口客户端"""
 
@@ -245,18 +377,74 @@ class CostcoInvoiceClient:
         self.timeout = timeout
         self.session = requests.Session()
 
-    def _app_headers(self) -> Dict[str, str]:
+    def _app_headers(self, include_auth: bool = True) -> Dict[str, str]:
         headers = {
             "content-type": "application/json;charset=UTF-8",
-            "costco-authorization": self.token,
             "versioncode": "330110",
             "lang": "cn",
             "device": "ios",
             "user-agent": DEFAULT_USER_AGENT,
         }
+        if include_auth and self.token:
+            headers["costco-authorization"] = self.token
         if self.device_token:
             headers["devicetoken"] = self.device_token
         return headers
+
+    def send_verify_code(
+        self, mobile: str, ticket: str, randstr: str, country_code: str = "86"
+    ) -> Tuple[bool, str]:
+        """发送短信登录验证码（需用户先在浏览器完成腾讯滑块获取 ticket/randstr）"""
+        resp = self.session.post(
+            f"{BASE_URL}/api/em-costco/validate/v2/send-verify-code",
+            headers=self._app_headers(include_auth=False),
+            json={
+                "data": {
+                    "mobile": mobile.strip(),
+                    "ticket": ticket.strip(),
+                    "randstr": randstr.strip(),
+                    "countryCode": country_code.strip() or "86",
+                }
+            },
+            timeout=self.timeout,
+        )
+        resp.raise_for_status()
+        body = resp.json()
+        if body.get("code") == "000000" and (body.get("data") or {}).get("send", True):
+            return True, "短信验证码已发送，请查收手机短信。"
+        return False, str(body.get("msg") or body.get("code") or "发送验证码失败")
+
+    def login_with_sms(
+        self, mobile: str, sms_code: str, country_code: str = "86"
+    ) -> Tuple[bool, str, str]:
+        """使用手机号与短信验证码登录，返回 (ok, token, message)"""
+        resp = self.session.post(
+            f"{BASE_URL}/api/em-costco/login/v3/login",
+            headers=self._app_headers(include_auth=False),
+            json={
+                "data": {
+                    "login": mobile.strip(),
+                    "auth": sms_code.strip(),
+                    "countryCode": country_code.strip() or "86",
+                    "loginType": 1,
+                    "appVersion": "3.3.1",
+                }
+            },
+            timeout=self.timeout,
+        )
+        resp.raise_for_status()
+        body = resp.json()
+        if body.get("code") != "000000":
+            return False, "", str(body.get("msg") or body.get("code") or "登录失败")
+        data = body.get("data") or {}
+        token = str(data.get("token") or "").strip()
+        if not token:
+            return False, "", "登录成功但响应中未返回 token"
+        member = data.get("memberDto") or {}
+        card_no = member.get("cardNo") or ""
+        name = member.get("name") or ""
+        desc = f"登录成功（会员：{name} {card_no}）" if (name or card_no) else "登录成功"
+        return True, token, desc
 
     def _ims_headers(self, referer: str = "") -> Dict[str, str]:
         headers = {
@@ -368,6 +556,7 @@ class CostcoInvoiceClient:
                         site_code=str(item.get("siteCode") or ""),
                         member_card_no=str(item.get("memberCardNo") or ""),
                         invoice_url=invoice_url,
+                        trans_type_code=str(item.get("transTypeCode") or ""),
                         at=at_val,
                         cr=cr_val,
                         org_code=str(item.get("siteCode") or ""),
@@ -386,6 +575,13 @@ class CostcoInvoiceClient:
 
     def query_order_invoice_status(self, order: OrderRecord) -> OrderRecord:
         """查询单笔订单的开票状态与可开票金额"""
+        if order.trans_amount <= 0 or order.trans_type_code == "1007":
+            order.inv_status = "REFUND"
+            order.invoiceable_amount = 0.0
+            order.inv_status_text = "退货单(不单独开票)"
+            order.query_error = ""
+            return order
+
         if not order.cr:
             order.inv_status = "NO_URL"
             order.inv_status_text = "无开票链接"
@@ -417,7 +613,10 @@ class CostcoInvoiceClient:
         order.query_error = ""
 
         if status == "0" and inv_amt > 0:
-            order.inv_status_text = "未开票"
+            if order.trans_amount > 0 and abs(inv_amt - order.trans_amount) > 0.005:
+                order.inv_status_text = f"未开票(含部分退货,可开¥{inv_amt:.2f})"
+            else:
+                order.inv_status_text = "未开票"
         elif status == "2":
             order.inv_status_text = "已开票"
         elif status == "0" and inv_amt <= 0:
@@ -486,7 +685,7 @@ class CostcoInvoiceClient:
         resp.raise_for_status()
         body = resp.json()
         if body.get("resCode") != "000000":
-            return False, str(body.get("resMsg") or body.get("resCode"))
+            return False, f"{body.get('resMsg') or '接口异常'} (resCode={body.get('resCode')})"
 
         data_list = body.get("data") or []
         if not data_list:
@@ -495,7 +694,7 @@ class CostcoInvoiceClient:
         first = data_list[0]
         if str(first.get("code")) == "000000":
             return True, str(first.get("message") or first.get("serialNo") or "开票成功")
-        return False, str(first.get("message") or first.get("code") or "开票失败")
+        return False, f"{first.get('message') or '开票失败'} (code={first.get('code')})"
 
     def get_invoice_info(self, transaction_no: str, referer: str = "") -> List[Dict[str, Any]]:
         """查询已开发票的详细信息与下载链接"""
@@ -575,6 +774,7 @@ class CostcoInvoiceApp:
 
         self.token_var = tk.StringVar()
         self.device_token_var = tk.StringVar()
+        self.login_mobile_var = tk.StringVar()
 
         self.start_date_var = tk.StringVar(value=first_day.strftime("%Y-%m-%d"))
         self.end_date_var = tk.StringVar(value=today.strftime("%Y-%m-%d"))
@@ -609,14 +809,17 @@ class CostcoInvoiceApp:
         ttk.Entry(auth_frame, textvariable=self.token_var, show="*").grid(
             row=0, column=1, sticky=tk.EW, padx=(0, 6)
         )
-        ttk.Button(auth_frame, text="从 HAR 导入", command=self.import_har_token).grid(
+        ttk.Button(auth_frame, text="短信登录", command=self.open_sms_login_dialog).grid(
             row=0, column=2, padx=3
         )
-        ttk.Button(auth_frame, text="验证 Token", command=self.verify_token_async).grid(
+        ttk.Button(auth_frame, text="从 HAR 导入", command=self.import_har_token).grid(
             row=0, column=3, padx=3
         )
+        ttk.Button(auth_frame, text="验证 Token", command=self.verify_token_async).grid(
+            row=0, column=4, padx=3
+        )
         ttk.Button(auth_frame, text="保存配置", command=self.save_config_clicked).grid(
-            row=0, column=4, padx=(3, 0)
+            row=0, column=5, padx=(3, 0)
         )
         auth_frame.columnconfigure(1, weight=1)
 
@@ -916,6 +1119,7 @@ class CostcoInvoiceApp:
                 cfg = json.load(f)
             self.token_var.set(cfg.get("token", ""))
             self.device_token_var.set(cfg.get("device_token", ""))
+            self.login_mobile_var.set(cfg.get("login_mobile", ""))
             self.export_dir_var.set(cfg.get("export_dir", self.export_dir_var.get()))
             p = cfg.get("profile", {})
             self.title_type_var.set(p.get("title_type", "2"))
@@ -936,6 +1140,7 @@ class CostcoInvoiceApp:
         cfg = {
             "token": self.token_var.get().strip(),
             "device_token": self.device_token_var.get().strip(),
+            "login_mobile": self.login_mobile_var.get().strip(),
             "export_dir": self.export_dir_var.get().strip(),
             "profile": asdict(self._get_profile()),
         }
@@ -949,6 +1154,173 @@ class CostcoInvoiceApp:
             messagebox.showinfo("保存成功", "认证与发票信息配置已保存到本机。")
         except Exception as exc:
             messagebox.showerror("保存失败", str(exc))
+
+    # ---------- 电脑端手动短信登录 ----------
+    def open_sms_login_dialog(self):
+        win = tk.Toplevel(self.root)
+        win.title("开市客短信验证码登录")
+        win.geometry("460x245")
+        win.resizable(False, False)
+        win.transient(self.root)
+        win.grab_set()
+
+        frame = ttk.Frame(win, padding=14)
+        frame.pack(fill=tk.BOTH, expand=True)
+
+        country_var = tk.StringVar(value="86")
+        mobile_var = tk.StringVar(value=self.login_mobile_var.get().strip())
+        code_var = tk.StringVar()
+        status_var = tk.StringVar(
+            value="提示：点击发送验证码后将打开浏览器，请手动完成滑块验证。"
+        )
+        captcha_server_holder: List[Optional[LocalCaptchaServer]] = [None]
+
+        ttk.Label(frame, text="手机号:").grid(row=0, column=0, sticky=tk.W, pady=6)
+        mob_row = ttk.Frame(frame)
+        mob_row.grid(row=0, column=1, sticky=tk.EW, pady=6)
+        ttk.Label(mob_row, text="+").pack(side=tk.LEFT)
+        ttk.Entry(mob_row, textvariable=country_var, width=4).pack(side=tk.LEFT, padx=(2, 6))
+        ttk.Entry(mob_row, textvariable=mobile_var).pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        ttk.Label(frame, text="验证码:").grid(row=1, column=0, sticky=tk.W, pady=6)
+        code_row = ttk.Frame(frame)
+        code_row.grid(row=1, column=1, sticky=tk.EW, pady=6)
+        ttk.Entry(code_row, textvariable=code_var, width=14).pack(side=tk.LEFT, padx=(0, 8))
+        send_btn = ttk.Button(code_row, text="滑块验证并发送短信")
+        send_btn.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        ttk.Label(frame, textvariable=status_var, wraplength=420, foreground="#555").grid(
+            row=2, column=0, columnspan=2, sticky=tk.W, pady=(8, 12)
+        )
+
+        btn_row = ttk.Frame(frame)
+        btn_row.grid(row=3, column=0, columnspan=2, sticky=tk.E)
+        login_btn = ttk.Button(btn_row, text="登录并获取 Token")
+        login_btn.pack(side=tk.RIGHT, padx=(6, 0))
+        ttk.Button(btn_row, text="关闭", command=lambda: _on_close()).pack(side=tk.RIGHT)
+        frame.columnconfigure(1, weight=1)
+
+        def _cleanup_server():
+            srv = captcha_server_holder[0]
+            if srv is not None:
+                srv.close()
+                captcha_server_holder[0] = None
+
+        def _on_close():
+            _cleanup_server()
+            win.destroy()
+
+        win.protocol("WM_DELETE_WINDOW", _on_close)
+
+        def _ensure_device_token() -> str:
+            dt = self.device_token_var.get().strip()
+            if not dt:
+                dt = secrets.token_hex(32)
+                self.device_token_var.set(dt)
+            return dt
+
+        def _start_countdown(sec: int):
+            if not win.winfo_exists():
+                return
+            if sec > 0:
+                send_btn.config(text=f"重新发送 ({sec}s)", state=tk.DISABLED)
+                win.after(1000, lambda: _start_countdown(sec - 1))
+            else:
+                send_btn.config(text="滑块验证并发送短信", state=tk.NORMAL)
+
+        def _on_send():
+            mobile = mobile_var.get().strip()
+            country = country_var.get().strip() or "86"
+            if not re.fullmatch(r"\d{6,15}", mobile):
+                messagebox.showwarning("手机号格式错误", "请输入正确的手机号。", parent=win)
+                return
+
+            send_btn.config(state=tk.DISABLED, text="等待滑块验证...")
+            status_var.set("正在打开默认浏览器，请在网页中手动完成腾讯滑块验证...")
+
+            def _work():
+                _cleanup_server()
+                srv = LocalCaptchaServer()
+                captcha_server_holder[0] = srv
+                try:
+                    url = srv.start()
+                    webbrowser.open(url)
+                    res = srv.wait(timeout=180.0)
+                    if not res or not res.get("ok"):
+                        if win.winfo_exists():
+                            win.after(0, lambda: status_var.set("滑块验证超时或已取消，可点击按钮重试。"))
+                            win.after(0, lambda: send_btn.config(state=tk.NORMAL, text="滑块验证并发送短信"))
+                        return
+
+                    if win.winfo_exists():
+                        win.after(0, lambda: status_var.set("滑块通过，正在请求发送短信验证码..."))
+                    client = CostcoInvoiceClient(token="", device_token=_ensure_device_token())
+                    ok, msg = client.send_verify_code(
+                        mobile=mobile,
+                        ticket=res.get("ticket", ""),
+                        randstr=res.get("randstr", ""),
+                        country_code=country,
+                    )
+                    self.log(f"发送短信验证码 ({mobile}): {msg}")
+                    if win.winfo_exists():
+                        win.after(0, lambda: status_var.set(msg))
+                        if ok:
+                            win.after(0, lambda: _start_countdown(60))
+                        else:
+                            win.after(0, lambda: send_btn.config(state=tk.NORMAL, text="滑块验证并发送短信"))
+                except Exception as exc:
+                    self.log(f"发送短信验证码异常：{exc}")
+                    if win.winfo_exists():
+                        win.after(0, lambda: status_var.set(f"发送失败：{exc}"))
+                        win.after(0, lambda: send_btn.config(state=tk.NORMAL, text="滑块验证并发送短信"))
+                finally:
+                    _cleanup_server()
+
+            threading.Thread(target=_work, daemon=True).start()
+
+        def _on_login():
+            mobile = mobile_var.get().strip()
+            country = country_var.get().strip() or "86"
+            sms_code = code_var.get().strip()
+            if not re.fullmatch(r"\d{6,15}", mobile):
+                messagebox.showwarning("手机号格式错误", "请输入正确的手机号。", parent=win)
+                return
+            if not re.fullmatch(r"\d{4,8}", sms_code):
+                messagebox.showwarning("验证码格式错误", "请输入手机收到的短信验证码。", parent=win)
+                return
+
+            login_btn.config(state=tk.DISABLED)
+            status_var.set("正在提交短信登录...")
+
+            def _work():
+                try:
+                    client = CostcoInvoiceClient(token="", device_token=_ensure_device_token())
+                    ok, token, msg = client.login_with_sms(
+                        mobile=mobile, sms_code=sms_code, country_code=country
+                    )
+                    self.log(f"短信登录 ({mobile}): {msg}")
+                    if ok:
+                        def _finish():
+                            self.token_var.set(token)
+                            self.login_mobile_var.set(mobile)
+                            self._save_config()
+                            messagebox.showinfo("登录成功", f"{msg}\nToken 已自动填入并保存。", parent=win)
+                            _on_close()
+                        win.after(0, _finish)
+                    else:
+                        if win.winfo_exists():
+                            win.after(0, lambda: status_var.set(f"登录失败：{msg}"))
+                            win.after(0, lambda: login_btn.config(state=tk.NORMAL))
+                except Exception as exc:
+                    self.log(f"短信登录异常：{exc}")
+                    if win.winfo_exists():
+                        win.after(0, lambda: status_var.set(f"登录异常：{exc}"))
+                        win.after(0, lambda: login_btn.config(state=tk.NORMAL))
+
+            threading.Thread(target=_work, daemon=True).start()
+
+        send_btn.config(command=_on_send)
+        login_btn.config(command=_on_login)
 
     # ---------- HAR 导入与校验 ----------
     def import_har_token(self):
